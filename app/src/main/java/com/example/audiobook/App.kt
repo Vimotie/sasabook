@@ -12,7 +12,6 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
 import androidx.room.Room
-import com.google.common.util.concurrent.ListenableFuture
 
 class App : Application() {
     lateinit var repo: Repo
@@ -25,7 +24,7 @@ class App : Application() {
 
 object PlayerHolder {
     lateinit var player: ExoPlayer
-    private var controller: ListenableFuture<MediaController>? = null
+    private var controller: Any? = null
 
     fun init(ctx: Context) {
         player = ExoPlayer.Builder(ctx)

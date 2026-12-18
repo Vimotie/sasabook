@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -144,7 +146,7 @@ fun PlayPause(playing: Boolean, size: Dp, tint: Color) {
 fun BookScreen(vm: AppVM, id: Long, onBack: () -> Unit, onEdit: (Long) -> Unit) {
     LaunchedEffect(id, vm.loadedId) { if (vm.loadedId != id) vm.open(id) }
     val b = vm.book
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(b?.title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },

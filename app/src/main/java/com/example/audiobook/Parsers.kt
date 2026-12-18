@@ -121,7 +121,14 @@ object Parsers {
 
     private fun norm(path: String): String {
         val parts = ArrayList<String>()
-        for (s in path.split('/')) when (s) { "", "." -> {}; ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.lastIndex); else -> parts.add(s) }
+        for (s in path.split('/')) {
+            if (s.isEmpty() || s == ".") continue
+            if (s == "..") {
+                if (parts.isNotEmpty()) parts.removeAt(parts.lastIndex)
+            } else {
+                parts.add(s)
+            }
+        }
         return parts.joinToString("/")
     }
 

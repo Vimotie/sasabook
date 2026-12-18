@@ -160,7 +160,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     fun seekGlobal(ms: Long) {
         if (tracks.isEmpty()) return
-        val t = ms.coerceIn(0, maxOf(0, totalMs))
+        val t = ms.coerceIn(0, maxOf(0L, totalMs))
         val i = trackIndexAt(t)
         player.seekTo(i, t - cum[i])
         posMs = t
