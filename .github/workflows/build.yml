@@ -1,0 +1,61 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Номер версии, например 1.0.0"
+        default: "1.0.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      APP_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Create signing key (only once)
+        run: |
+          if [ ! -f app/release.jks ]; then
+            keytool -genkeypair -keystore app/release.jks -alias audiobook \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass audiobook-pass -keypass audiobook-pass -dname "CN=Audiobook"
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add -f app/release.jks
+            git commit -m "Add signing key"
+            git push
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Set repository name for update check
+        run: sed -i "s#OWNER/REPO#${{ github.repository }}#" app/build.gradle.kts
+
+      - name: Build
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: mv app/build/outputs/apk/release/*.apk "app/build/outputs/apk/release/Audiobook-${{ inputs.version }}.apk"
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          name: Version ${{ inputs.version }}
+          files: app/build/outputs/apk/release/*.apk
