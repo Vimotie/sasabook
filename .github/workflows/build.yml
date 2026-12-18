@@ -48,7 +48,16 @@ jobs:
         run: sed -i "s#OWNER/REPO#${{ github.repository }}#" app/build.gradle.kts
 
       - name: Build
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        run: |
+          set +e
+          gradle :app:assembleRelease --no-daemon --stacktrace > build.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            echo "=========== ОШИБКИ СБОРКИ ==========="
+            grep -E "^e: |error:|What went wrong|Execution failed|Caused by|Unresolved|Could not" -A3 build.log | head -60 | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "====================================="
+          fi
+          exit $code
 
       - name: Rename APK
         run: mv app/build/outputs/apk/release/*.apk "app/build/outputs/apk/release/Audiobook-${{ inputs.version }}.apk"
