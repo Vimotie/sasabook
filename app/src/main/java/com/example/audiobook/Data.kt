@@ -73,5 +73,5 @@ import kotlinx.coroutines.flow.Flow
     @Query("DELETE FROM Session WHERE bookId=:id") suspend fun deleteSessions(id: Long)
 }
 
-@Database(entities = [Book::class, Track::class, Note::class, Anchor::class, Session::class], version = 1, exportSchema = false)
+@Database(entities = [Book::class, Track::class, Note::class, Anchor::class, Session::class], version = 2, exportSchema = false)
 abstract class AppDb : RoomDatabase() { abstract fun dao(): LibDao }

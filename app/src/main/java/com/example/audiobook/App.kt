@@ -12,13 +12,35 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import java.io.File
+
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        var has = false
+        db.query("PRAGMA table_info(Note)").use { c ->
+            val i = c.getColumnIndex("name")
+            while (c.moveToNext()) if (c.getString(i) == "quote") has = true
+        }
+        if (!has) db.execSQL("ALTER TABLE Note ADD COLUMN quote TEXT NOT NULL DEFAULT ''")
+    }
+}
 
 class App : Application() {
     lateinit var repo: Repo
     override fun onCreate() {
         super.onCreate()
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { File(filesDir, "crash.txt").writeText(android.util.Log.getStackTraceString(e)) }
+            prev?.uncaughtException(t, e)
+        }
         PlayerHolder.init(this)
-        repo = Repo(this, Room.databaseBuilder(this, AppDb::class.java, "audiobook.db").build().dao())
+        repo = Repo(this, Room.databaseBuilder(this, AppDb::class.java, "audiobook.db")
+            .addMigrations(MIGRATION_1_2)
+            .fallbackToDestructiveMigration()
+            .build().dao())
     }
 }
 

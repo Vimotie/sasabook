@@ -48,8 +48,34 @@ fun fmtSpeed(s: Float): String {
 }
 
 @Composable
+fun UpdateDialogs(vm: AppVM) {
+    val offer = vm.updateOffer
+    if (offer != null) {
+        AlertDialog(
+            onDismissRequest = { if (vm.updProgress < 0f) vm.dismissOffer() },
+            title = { Text("Доступно обновление") },
+            text = {
+                Column {
+                    Text(offer.msg)
+                    if (vm.updProgress >= 0f) {
+                        Spacer(Modifier.height(12.dp))
+                        LinearProgressIndicator(progress = { vm.updProgress }, Modifier.fillMaxWidth())
+                        Text("Скачиваю…", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { TextButton({ offer.apkUrl?.let { vm.downloadUpdate(it) } }, enabled = vm.updProgress < 0f) { Text("Обновить") } },
+            dismissButton = { TextButton({ vm.dismissOffer() }, enabled = vm.updProgress < 0f) { Text("Позже") } })
+    } else if (vm.updStatus.isNotEmpty()) {
+        AlertDialog(onDismissRequest = { vm.clearUpdStatus() }, title = { Text("Обновления") }, text = { Text(vm.updStatus) },
+            confirmButton = { TextButton({ vm.clearUpdStatus() }) { Text("OK") } })
+    }
+}
+
+@Composable
 fun AppNav(vm: AppVM = viewModel()) {
     val nav = rememberNavController()
+    LaunchedEffect(Unit) { vm.checkUpdate(false) }
     NavHost(nav, "library") {
         composable("library") {
             LibraryScreen(vm, onOpen = { nav.navigate("book/$it") },
@@ -64,6 +90,7 @@ fun AppNav(vm: AppVM = viewModel()) {
             EditScreen(vm, e.arguments!!.getLong("id"), onDone = { nav.popBackStack() })
         }
     }
+    UpdateDialogs(vm)
 }
 
 @Composable
@@ -81,10 +108,9 @@ fun CoverBox(title: String, size: Dp) {
 fun LibraryScreen(vm: AppVM, onOpen: (Long) -> Unit, onNew: () -> Unit, onEdit: (Long) -> Unit) {
     val books by vm.books.collectAsState()
     var menu by remember { mutableStateOf<Book?>(null) }
-    var upd by remember { mutableStateOf<UpdateInfo?>(null) }
     val ctx = LocalContext.current
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Библиотека") }, actions = { TextButton({ vm.checkUpdate { upd = it } }) { Text("Обновления") } }) },
+        topBar = { TopAppBar(title = { Text("Библиотека") }, actions = { TextButton({ vm.checkUpdate(true) }) { Text("Обновления") } }) },
         floatingActionButton = { FloatingActionButton(onClick = onNew) { Icon(Icons.Default.Add, "Добавить книгу") } }
     ) { pad ->
         if (books.isEmpty()) {
@@ -124,14 +150,6 @@ fun LibraryScreen(vm: AppVM, onOpen: (Long) -> Unit, onNew: () -> Unit, onEdit: 
                 TextButton({ vm.deleteBook(b.id); menu = null }) { Text("Удалить книгу") }
             }
         })
-    }
-    upd?.let { u ->
-        AlertDialog(onDismissRequest = { upd = null }, title = { Text("Обновления") }, text = { Text(u.msg) },
-            confirmButton = {
-                if (u.url != null) TextButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.url))); upd = null }) { Text("Открыть") }
-                else TextButton({ upd = null }) { Text("OK") }
-            },
-            dismissButton = { if (u.url != null) TextButton({ upd = null }) { Text("Позже") } })
     }
 }
 

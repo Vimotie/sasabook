@@ -11,10 +11,15 @@ import androidx.media3.common.Player
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-class UpdateInfo(val msg: String, val url: String?)
+class UpdateInfo(val msg: String, val url: String?, val apkUrl: String?)
 
 class AppVM(app: Application) : AndroidViewModel(app) {
     private val appCtx: Application = app
@@ -349,24 +354,85 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         return false
     }
 
-    fun checkUpdate(cb: (UpdateInfo) -> Unit) {
+    var updateOffer by mutableStateOf<UpdateInfo?>(null); private set
+    var updStatus by mutableStateOf(""); private set
+    var updProgress by mutableFloatStateOf(-1f); private set
+
+    fun dismissOffer() { updateOffer = null }
+    fun clearUpdStatus() { updStatus = "" }
+
+    private fun fetchLatest(): UpdateInfo {
+        val repoName = BuildConfig.GITHUB_REPO
+        if (repoName == "OWNER/REPO") return UpdateInfo("Репозиторий не указан в сборке", null, null)
+        val c = URL("https://api.github.com/repos/$repoName/releases/latest").openConnection() as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 8000
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        if (c.responseCode == 404) return UpdateInfo("Релизов пока нет. Репозиторий должен быть публичным.", null, null)
+        val body = c.inputStream.bufferedReader().use { it.readText() }
+        val tag = Regex("\"tag_name\"\\s*:\\s*\"([^\"]+)\"").find(body)?.groupValues?.get(1) ?: ""
+        val page = Regex("\"html_url\"\\s*:\\s*\"([^\"]+/releases/tag/[^\"]+)\"").find(body)?.groupValues?.get(1)
+        val apk = Regex("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.apk)\"").find(body)?.groupValues?.get(1)
+        return if (tag.isNotEmpty() && newer(tag.removePrefix("v"), BuildConfig.VERSION_NAME))
+            UpdateInfo("Доступна версия $tag (у вас ${BuildConfig.VERSION_NAME}).", page, apk)
+        else UpdateInfo("У вас последняя версия (${BuildConfig.VERSION_NAME}).", null, null)
+    }
+
+    /** manual = нажали кнопку; иначе проверка при запуске, не чаще раза в 6 часов. */
+    fun checkUpdate(manual: Boolean) {
+        if (!manual && System.currentTimeMillis() - prefs.getLong("upd", 0L) < 6 * 3600_000L) return
         viewModelScope.launch {
-            val r = withContext(Dispatchers.IO) {
-                runCatching {
-                    val repoName = BuildConfig.GITHUB_REPO
-                    if (repoName == "OWNER/REPO") return@runCatching UpdateInfo("Укажите свой репозиторий в app/build.gradle.kts (GITHUB_REPO)", null)
-                    val c = URL("https://api.github.com/repos/$repoName/releases/latest").openConnection() as HttpURLConnection
-                    c.connectTimeout = 8000; c.readTimeout = 8000
-                    c.setRequestProperty("Accept", "application/vnd.github+json")
-                    val body = c.inputStream.bufferedReader().use { it.readText() }
-                    val tag = Regex("\"tag_name\"\\s*:\\s*\"([^\"]+)\"").find(body)?.groupValues?.get(1) ?: ""
-                    val url = Regex("\"html_url\"\\s*:\\s*\"([^\"]+/releases/tag/[^\"]+)\"").find(body)?.groupValues?.get(1)
-                    if (newer(tag.removePrefix("v"), BuildConfig.VERSION_NAME))
-                        UpdateInfo("Доступна версия $tag (у вас ${BuildConfig.VERSION_NAME})", url)
-                    else UpdateInfo("У вас последняя версия (${BuildConfig.VERSION_NAME})", null)
-                }.getOrElse { UpdateInfo("Не удалось проверить обновления", null) }
+            val r = withContext(Dispatchers.IO) { runCatching { fetchLatest() }.getOrNull() }
+            prefs.edit().putLong("upd", System.currentTimeMillis()).apply()
+            when {
+                r == null -> if (manual) updStatus = "Не удалось проверить обновления"
+                r.apkUrl != null -> updateOffer = r
+                manual -> updStatus = r.msg
             }
-            cb(r)
         }
+    }
+
+    fun downloadUpdate(url: String) {
+        if (updProgress >= 0f) return
+        updProgress = 0f
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(appCtx.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+                    val f = File(dir, "update.apk")
+                    val c = URL(url).openConnection() as HttpURLConnection
+                    c.connectTimeout = 15000; c.readTimeout = 30000; c.instanceFollowRedirects = true
+                    val total = c.contentLengthLong.coerceAtLeast(1L)
+                    c.inputStream.use { ins ->
+                        f.outputStream().use { o ->
+                            val buf = ByteArray(65536)
+                            var got = 0L
+                            while (true) {
+                                val n = ins.read(buf)
+                                if (n < 0) break
+                                o.write(buf, 0, n)
+                                got += n
+                                updProgress = (got.toFloat() / total).coerceIn(0f, 1f)
+                            }
+                        }
+                    }
+                    f
+                }
+            }
+            updProgress = -1f
+            res.onSuccess { updateOffer = null; installApk(it) }
+                .onFailure { updStatus = "Не удалось скачать обновление: ${it.message}" }
+        }
+    }
+
+    private fun installApk(f: File) {
+        if (Build.VERSION.SDK_INT >= 26 && !appCtx.packageManager.canRequestPackageInstalls()) {
+            updStatus = "Разрешите приложению устанавливать обновления (откроются настройки), затем снова нажмите «Обновления»."
+            appCtx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + appCtx.packageName))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
+        val uri = FileProvider.getUriForFile(appCtx, appCtx.packageName + ".fileprovider", f)
+        appCtx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

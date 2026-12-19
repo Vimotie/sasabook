@@ -19,6 +19,6 @@ class MainActivity : ComponentActivity() {
             registerForActivityResult(ActivityResultContracts.RequestPermission()) {}.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         PlayerHolder.bind(this)
-        setContent { AppTheme { AppNav() } }
+        setContent { AppTheme { CrashGate { AppNav() } } }
     }
 }
