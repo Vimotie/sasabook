@@ -17,6 +17,7 @@ import java.net.URL
 class UpdateInfo(val msg: String, val url: String?)
 
 class AppVM(app: Application) : AndroidViewModel(app) {
+    private val appCtx: Application = app
     private val repo = (app as App).repo
     val dao = repo.dao
     private val player get() = PlayerHolder.player
@@ -35,6 +36,13 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     var speed by mutableFloatStateOf(1f); private set
     var fontSize by mutableIntStateOf(prefs.getInt("fs", 18)); private set
     var skipSilence by mutableStateOf(prefs.getBoolean("ss", false)); private set
+    var syncMode by mutableStateOf(false)
+    var exportMsg by mutableStateOf(""); private set
+    var autoRunning by mutableStateOf(false); private set
+    var autoProgress by mutableFloatStateOf(0f); private set
+    var autoMsg by mutableStateOf(""); private set
+    var modelReady by mutableStateOf(AutoSync.modelReady(app)); private set
+    private var autoJob: Job? = null
 
     private var offsets = IntArray(0)
     private var cum = LongArray(0)
@@ -222,11 +230,111 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     }
     fun clearAnchors() { loadedId?.let { id -> viewModelScope.launch { dao.deleteAnchors(id) } } }
 
-    fun addNote(i: Int, text: String) {
+    fun addNote(quote: String, text: String, i: Int) {
         val id = loadedId ?: return
         if (i !in offsets.indices) return
         val ms = Sync.charToMs(offsets[i], anchors, totalMs, textLen)
-        viewModelScope.launch { dao.insertNote(Note(bookId = id, charOffset = offsets[i], ms = ms, text = text)) }
+        viewModelScope.launch { dao.insertNote(Note(bookId = id, charOffset = offsets[i], ms = ms, text = text, quote = quote)) }
+    }
+
+    fun findPar(quote: String, from: Int, fallback: Int): Int {
+        val key = quote.lines().firstOrNull { it.isNotBlank() }?.trim()?.take(40) ?: return fallback.coerceAtLeast(0)
+        for (i in maxOf(0, from - 2) until paragraphs.size) if (paragraphs[i].contains(key)) return i
+        val j = paragraphs.indexOfFirst { it.contains(key) }
+        return if (j >= 0) j else fallback.coerceAtLeast(0)
+    }
+
+    fun removeAnchorsAt(par: Int) {
+        val list = anchors.filter { parAt(it.charOffset) == par }
+        viewModelScope.launch { list.forEach { dao.deleteAnchor(it.id) } }
+    }
+
+    // ---------- автопривязка по главам ----------
+    private val chapRe = Regex("^(глава|часть|книга|раздел|пролог|эпилог|предисловие|послесловие|chapter|part|prologue|epilogue)\\b.{0,60}$", RegexOption.IGNORE_CASE)
+    private val chapNum = Regex("^([0-9]{1,3}|[IVXLCivxlc]{1,7})[.)]?$")
+
+    fun chapterPars(): List<Int> = paragraphs.indices.filter {
+        val t = paragraphs[it]
+        t.length <= 70 && (chapRe.matches(t) || chapNum.matches(t))
+    }
+
+    /** Начало i-го аудиофайла привязывается к главе first+i. Возвращает число привязок. */
+    fun autoSyncChapters(first: Int): Int {
+        val id = loadedId ?: return 0
+        val ch = chapterPars()
+        val list = ArrayList<Anchor>()
+        for (i in tracks.indices) {
+            val c = first + i
+            if (c !in ch.indices) break
+            list.add(Anchor(bookId = id, ms = cum[i], charOffset = offsets[ch[c]]))
+        }
+        viewModelScope.launch { dao.deleteAnchors(id); list.forEach { dao.insertAnchor(it) } }
+        return list.size
+    }
+
+    // ---------- автоматическая привязка ----------
+    fun downloadModel() {
+        if (autoRunning) return
+        autoRunning = true; autoMsg = "Скачиваю модель…"; autoProgress = 0f
+        autoJob = viewModelScope.launch {
+            autoMsg = runCatching {
+                AutoSync.downloadModel(appCtx) { p -> autoProgress = p.coerceIn(0f, 1f) }
+                modelReady = AutoSync.modelReady(appCtx)
+                "Модель установлена. Теперь можно запустить определение."
+            }.getOrElse { if (it is CancellationException) "Остановлено" else "Не удалось скачать модель: ${it.message}" }
+            autoRunning = false
+        }
+    }
+
+    fun startAutoSync() {
+        val id = loadedId ?: return
+        if (autoRunning || paragraphs.isEmpty() || tracks.isEmpty()) return
+        val ts = tracks; val c = cum; val tot = totalMs; val pars = paragraphs; val offs = offsets
+        autoRunning = true; autoProgress = 0f; autoMsg = "Запуск…"
+        autoJob = viewModelScope.launch {
+            autoMsg = runCatching {
+                val list = AutoSync.run(appCtx, ts, c, tot, pars, offs, id) { p, m -> autoProgress = p; autoMsg = m }
+                if (list.size >= 3) {
+                    dao.deleteAnchors(id)
+                    list.forEach { dao.insertAnchor(it) }
+                    "Готово: найдено точек привязки — ${list.size}"
+                } else "Найдено слишком мало совпадений (${list.size}). Попробуйте привязку по главам или вручную."
+            }.getOrElse { if (it is CancellationException) "Остановлено" else "Ошибка: ${it.message}" }
+            autoRunning = false
+        }
+    }
+
+    fun cancelAuto() { autoJob?.cancel() }
+
+    // ---------- файлы и экспорт ----------
+    fun reorder(bookId: Long, ids: List<Long>) {
+        viewModelScope.launch {
+            val m = dao.tracksNow(bookId)
+            if (ids == m.map { it.id }) return@launch
+            val byId = m.associateBy { it.id }
+            ids.forEachIndexed { i, tid -> byId[tid]?.let { if (it.idx != i) dao.updateTrack(it.copy(idx = i)) } }
+            dao.deleteAnchors(bookId)
+        }
+    }
+
+    fun renameTrack(t: Track, name: String) {
+        viewModelScope.launch { dao.updateTrack(t.copy(name = name.ifBlank { t.name })) }
+    }
+
+    fun exportZip(id: Long, uri: Uri) {
+        viewModelScope.launch {
+            exportMsg = "Подготовка…"
+            exportMsg = runCatching { repo.exportZip(id, uri) { m -> exportMsg = m }; "Готово: ZIP сохранён" }
+                .getOrElse { "Ошибка экспорта: ${it.message}" }
+        }
+    }
+
+    fun exportMp3(id: Long, uri: Uri) {
+        viewModelScope.launch {
+            exportMsg = "Подготовка…"
+            exportMsg = runCatching { repo.exportMp3(id, uri) { m -> exportMsg = m }; "Готово: MP3 сохранён" }
+                .getOrElse { "Ошибка экспорта: ${it.message}" }
+        }
     }
     fun deleteNote(n: Note) { viewModelScope.launch { dao.deleteNote(n.id) } }
 

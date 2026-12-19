@@ -2,3 +2,8 @@
 -dontwarn javax.annotation.**
 -dontwarn org.checkerframework.**
 -dontwarn org.codehaus.mojo.animal_sniffer.**
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.** { public *; }
+-keep class org.vosk.** { *; }
+-dontwarn java.awt.**
+-dontwarn javax.swing.**

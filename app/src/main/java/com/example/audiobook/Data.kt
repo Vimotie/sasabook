@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.Flow
 @Entity(indices = [Index("bookId")]) data class Note(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val bookId: Long, val charOffset: Int, val ms: Long, val text: String,
+    val quote: String = "",
     val created: Long = System.currentTimeMillis()
 )
 
@@ -57,11 +58,14 @@ import kotlinx.coroutines.flow.Flow
 
     @Query("SELECT * FROM Note WHERE bookId=:id ORDER BY ms") fun notes(id: Long): Flow<List<Note>>
     @Insert suspend fun insertNote(n: Note)
+    @Query("SELECT * FROM Note WHERE bookId=:id ORDER BY ms") suspend fun notesNow(id: Long): List<Note>
     @Query("DELETE FROM Note WHERE id=:id") suspend fun deleteNote(id: Long)
     @Query("DELETE FROM Note WHERE bookId=:id") suspend fun deleteNotes(id: Long)
 
     @Query("SELECT * FROM Anchor WHERE bookId=:id") fun anchors(id: Long): Flow<List<Anchor>>
     @Insert suspend fun insertAnchor(a: Anchor)
+    @Query("DELETE FROM Anchor WHERE id=:id") suspend fun deleteAnchor(id: Long)
+    @Query("SELECT * FROM Anchor WHERE bookId=:id") suspend fun anchorsNow(id: Long): List<Anchor>
     @Query("DELETE FROM Anchor WHERE bookId=:id") suspend fun deleteAnchors(id: Long)
 
     @Query("SELECT * FROM Session WHERE bookId=:id ORDER BY start DESC LIMIT 200") fun sessions(id: Long): Flow<List<Session>>

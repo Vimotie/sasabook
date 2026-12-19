@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -148,6 +149,8 @@ fun PlayPause(playing: Boolean, size: Dp, tint: Color) {
 @Composable
 fun BookScreen(vm: AppVM, id: Long, onBack: () -> Unit, onEdit: (Long) -> Unit) {
     LaunchedEffect(id, vm.loadedId) { if (vm.loadedId != id) vm.open(id) }
+    val view = LocalView.current
+    DisposableEffect(vm.autoRunning) { view.keepScreenOn = vm.autoRunning; onDispose { view.keepScreenOn = false } }
     val b = vm.book
     var tab by rememberSaveable { mutableStateOf(0) }
     Scaffold(topBar = {

@@ -3,14 +3,14 @@ package com.example.audiobook
 /** Сопоставление позиции в аудио и позиции в тексте: линейно между точками синхронизации. */
 object Sync {
     fun msToChar(ms: Long, anchors: List<Anchor>, totalMs: Long, textLen: Int): Int {
-        val pts = (anchors.map { it.ms.toDouble() to it.charOffset.toDouble() } +
-            (0.0 to 0.0) + (totalMs.toDouble() to textLen.toDouble())).sortedBy { it.first }
+        val pts = (listOf(0.0 to 0.0) + anchors.map { it.ms.toDouble() to it.charOffset.toDouble() } +
+            (totalMs.toDouble() to textLen.toDouble())).sortedBy { it.first }
         return interp(ms.toDouble(), pts).toInt()
     }
 
     fun charToMs(ch: Int, anchors: List<Anchor>, totalMs: Long, textLen: Int): Long {
-        val pts = (anchors.map { it.charOffset.toDouble() to it.ms.toDouble() } +
-            (0.0 to 0.0) + (textLen.toDouble() to totalMs.toDouble())).sortedBy { it.first }
+        val pts = (listOf(0.0 to 0.0) + anchors.map { it.charOffset.toDouble() to it.ms.toDouble() } +
+            (textLen.toDouble() to totalMs.toDouble())).sortedBy { it.first }
         return interp(ch.toDouble(), pts).toLong()
     }
 

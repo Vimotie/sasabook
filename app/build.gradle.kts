@@ -17,6 +17,7 @@ android {
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = System.getenv("APP_VERSION")?.takeIf { it.isNotBlank() } ?: "1.0.0"
         // !!! Замените на свой репозиторий: "ваш-логин/имя-репозитория"
+        ndk { abiFilters += listOf("arm64-v8a") }
         buildConfigField("String", "GITHUB_REPO", "\"OWNER/REPO\"")
     }
 
@@ -62,6 +63,9 @@ dependencies {
 
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
+
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    implementation("com.alphacephei:vosk-android:0.3.47")
 
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
